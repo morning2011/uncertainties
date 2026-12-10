@@ -22,6 +22,22 @@ Changes:
 
 Fixes:
 
+- ``correlated_values()`` and ``correlated_values_norm()`` now raise a
+  ``ValueError`` when the given covariance or correlation matrix cannot
+  define a joint probability distribution (a matrix that is not square,
+  symmetric or positive semidefinite, with out-of-range correlations or a
+  correlation between a zero-uncertainty, deterministic measurement and
+  another measurement). Previously the negative eigenvalues of such
+  impossible matrices were silently set to zero, which returned
+  observations with a different variance and correlation structure than
+  the requested one. Tiny negative eigenvalues that only come from the
+  floating-point rounding of a legitimate (possibly singular) matrix are
+  still accepted, so valid degenerate correlations keep working. The
+  feasibility decision is unchanged by changes of units or by a
+  permutation of the variables, measurements with zero uncertainty stay
+  deterministic, and the covariance reconstructed from the returned
+  observations matches the requested statistical structure to better than
+  a relative :math:`10^{-9}`.
 - Previously standard `UFloat` arithmetic operations were causing a flood of warnings to
   propagate up to the user's context. This bug arose because of deprecation warnings
   inserted into the `error_components()` function and `derivatives` properties intended

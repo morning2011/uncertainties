@@ -83,7 +83,11 @@ def correlated_values(nom_values, covariance_mat, tags=None):
     but takes a correlation matrix instead of a covariance matrix.
 
     The list of values and the covariance matrix must have the
-    same length, and the matrix must be a square (symmetric) one.
+    same length, and the matrix must be a square, symmetric and
+    positive semidefinite one. A ValueError is raised otherwise:
+    an impossible covariance matrix cannot define a joint
+    probability distribution of the returned values, so it must not
+    be silently corrected into a different statistical structure.
 
     The numbers with uncertainties returned depend on newly
     created, independent variables (Variable objects).
@@ -113,7 +117,22 @@ def correlated_values(nom_values, covariance_mat, tags=None):
     # such variables (with the help of numpy.ix_()), and creating
     # them separately.
 
-    std_devs = numpy.sqrt(numpy.diag(covariance_mat))
+    covariance_mat = numpy.asarray(covariance_mat, dtype=float)
+
+    if not numpy.all(numpy.isfinite(covariance_mat)):
+        raise ValueError(
+            "The covariance matrix must only contain finite values."
+        )
+
+    variances = numpy.diag(covariance_mat)
+    if numpy.any(variances < 0):
+        raise ValueError(
+            "The diagonal of the covariance matrix contains a negative "
+            "variance, so it cannot define a joint probability "
+            "distribution."
+        )
+
+    std_devs = numpy.sqrt(variances)
 
     # For numerical stability reasons, we go through the correlation
     # matrix, because it is insensitive to any change of scale in the
@@ -154,6 +173,16 @@ def correlated_values_norm(values_with_std_dev, correlation_mat, tags=None):
     diagonal.  This matrix must be an NumPy array-like (list of lists,
     NumPy array, etc.).
 
+    The correlation matrix must define a feasible joint distribution:
+    it must be symmetric and positive semidefinite (the block
+    corresponding to non-zero standard deviations must have unit
+    diagonal entries).  Matrices that are clearly not positive
+    semidefinite raise a ValueError, instead of being silently
+    corrected into values that have another variance and correlation
+    structure.  Tiny negative eigenvalues that only result from the
+    floating-point rounding of a legitimate (possibly singular)
+    correlation matrix are accepted.
+
     tags -- like for correlated_values().
 
     This function raises NotImplementedError if numpy cannot be
@@ -171,7 +200,16 @@ def correlated_values_norm(values_with_std_dev, correlation_mat, tags=None):
     if tags is None:
         tags = (None,) * len(values_with_std_dev)
 
-    (nominal_values, std_devs) = numpy.transpose(values_with_std_dev)
+    (nominal_values, std_devs) = numpy.transpose(
+        numpy.asarray(values_with_std_dev, dtype=float)
+    )
+
+    if numpy.any(std_devs < 0) or not numpy.all(numpy.isfinite(std_devs)):
+        raise ValueError(
+            "The standard deviations must be finite and non-negative."
+        )
+
+    correlation_mat = _valid_correlation_matrix(correlation_mat, std_devs)
 
     # We diagonalize the correlation matrix instead of the
     # covariance matrix, because this is generally more stable
@@ -183,8 +221,11 @@ def correlated_values_norm(values_with_std_dev, correlation_mat, tags=None):
     # the independent variables that model the given values:
     (variances, transform) = numpy.linalg.eigh(correlation_mat)
 
-    # Numerical errors might make some variances negative: we set
-    # them to zero:
+    # Numerical errors might make some variances slightly negative.
+    # _valid_correlation_matrix() already rejected matrices that are
+    # not positive semidefinite beyond floating-point rounding, so any
+    # negative value here is only round-off on a zero eigenvalue of a
+    # legitimate (possibly degenerate) correlation matrix:
     variances[variances < 0] = 0.0
 
     # Creation of new, independent variables:
@@ -209,6 +250,120 @@ def correlated_values_norm(values_with_std_dev, correlation_mat, tags=None):
     )
 
     return values_funcs
+
+
+def _valid_correlation_matrix(correlation_mat, std_devs):
+    """
+    Return a numerically usable, symmetric positive semidefinite
+    correlation matrix for correlated_values_norm(), or raise a
+    ValueError if no joint distribution can have the requested
+    correlation structure.
+
+    Rows and columns that correspond to a zero standard deviation are
+    treated specially: such measurements are deterministic, so their
+    correlations must be zero. Their (arbitrary) diagonal element is
+    replaced by 1, which makes the returned matrix positive
+    semidefinite exactly when the correlation block of the
+    non-deterministic measurements is positive semidefinite.
+
+    The feasibility test is invariant under permutations of the
+    variables and under changes of units (which only rescale the
+    covariance matrix and disappear in its normalization).
+    """
+    corr = numpy.asarray(correlation_mat, dtype=float)
+
+    n = len(std_devs)
+
+    if corr.shape != (n, n):
+        raise ValueError(
+            "The correlation matrix must be square and have the same "
+            "size as the number of values (got a matrix of shape %s "
+            "for %d values)." % (corr.shape, n)
+        )
+
+    if not numpy.all(numpy.isfinite(corr)):
+        raise ValueError(
+            "The correlation matrix must only contain finite values."
+        )
+
+    # The entries of a correlation matrix are bounded by 1 in
+    # magnitude. A deterministic (zero standard deviation) measurement
+    # must be uncorrelated with every measurement:
+    deterministic = std_devs == 0
+
+    if numpy.any(
+        numpy.abs(numpy.diag(corr)[~deterministic] - 1.0) > _corr_tol(n)
+    ):
+        raise ValueError(
+            "The diagonal of the correlation matrix of measurements "
+            "with a non-zero standard deviation must contain ones."
+        )
+
+    # The diagonal element of a deterministic measurement is arbitrary
+    # (it carries no statistical meaning), so it is excluded from the
+    # usual bounds check:
+    bounded = numpy.ones((n, n), dtype=bool)
+    numpy.fill_diagonal(bounded, ~deterministic)
+
+    if numpy.any(numpy.abs(corr[bounded]) > 1.0 + _corr_tol(n)):
+        raise ValueError(
+            "The elements of a correlation matrix must be between "
+            "-1 and 1."
+        )
+
+    if numpy.any(
+        numpy.abs(corr[deterministic][:, ~deterministic]) > _corr_tol(n)
+    ):
+        raise ValueError(
+            "A measurement with a zero standard deviation is "
+            "deterministic and cannot be correlated with any "
+            "measurement."
+        )
+
+    # A correlation matrix is symmetric. Only a discrepancy that is
+    # larger than the precision of the input is an actual error:
+    if numpy.any(numpy.abs(corr - corr.T) > _corr_tol(n)):
+        raise ValueError(
+            "The correlation matrix must be symmetric."
+        )
+
+    # Work on an exactly symmetric copy, so that the eigen-decomposition
+    # is well defined, and normalize the rows of deterministic
+    # measurements (their diagonal value is arbitrary):
+    corr = (corr + corr.T) / 2.0
+    corr[numpy.ix_(deterministic, deterministic)] = 0.0
+    corr[deterministic, deterministic] = 1.0
+
+    eigenvalues = numpy.linalg.eigvalsh(corr)
+
+    # A legitimate correlation matrix is positive semidefinite. The
+    # eigen-decomposition of a matrix computed in floating point can
+    # only be trusted to about n * eps * (largest eigenvalue)
+    # (the LAPACK absolute error bound): smaller negative eigenvalues
+    # are rounding artifacts on a zero eigenvalue of a singular
+    # matrix, not an impossible structure.
+    tolerance = n * numpy.finfo(float).eps * max(
+        numpy.abs(eigenvalues).max(), 1.0
+    )
+
+    if eigenvalues[0] < -tolerance:
+        raise ValueError(
+            "The correlation matrix must be positive semidefinite "
+            "(its smallest eigenvalue is %r, which is negative beyond "
+            "floating-point rounding)." % eigenvalues[0]
+        )
+
+    return corr
+
+
+def _corr_tol(matrix_size):
+    """
+    Tolerance on the entries of a correlation matrix of the given
+    size: correlation matrices only contain numbers of order 1, so
+    the accumulated floating-point rounding grows like
+    matrix_size * eps.
+    """
+    return matrix_size * numpy.finfo(float).eps
 
 
 def correlation_matrix(nums_with_uncert):
