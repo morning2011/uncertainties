@@ -16,7 +16,7 @@ from __future__ import division  # Many analytical derivatives depend on this
 
 from builtins import str, zip, range, object
 import functools
-from math import sqrt, isfinite  # Optimization: no attribute look-up
+from math import sqrt, isfinite, hypot, isnan  # Optimization: no attribute look-up
 from warnings import warn
 
 import copy
@@ -529,7 +529,18 @@ class AffineScalarFunc(object):
         # std_dev value (in fact, many intermediate AffineScalarFunc do
         # not need to have their std_dev calculated: only the final
         # AffineScalarFunc returned to the user does).
-        return float(sqrt(sum(delta**2 for delta in self._error_components().values())))
+        # The norm of the error components is calculated with hypot()
+        # instead of sqrt(sum(delta**2)): squaring the components would
+        # underflow (to 0) or overflow (with an OverflowError) for
+        # uncertainties around 1e-180 or 1e180, even though the norm
+        # itself is representable. hypot() scales internally and avoids
+        # these intermediate range problems. Unknown (NaN) uncertainties
+        # must still propagate, even when another component is infinite
+        # (hypot() would otherwise return infinity).
+        components = self._error_components().values()
+        if any(isnan(delta) for delta in components):
+            return float("nan")
+        return float(hypot(*components))
 
     # Abbreviation (for formulas, etc.):
     s = std_dev

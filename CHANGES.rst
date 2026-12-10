@@ -35,6 +35,13 @@ Fixes:
   despite the repeated summation complexity not being compromised. In this release, the
   test tolerance has been relaxed to reduce the number of false failures. Fixes
   `#343 <https://github.com/lmfit/uncertainties/issues/343>`_.
+- Standard deviations are now computed with the scaling-aware `math.hypot()` instead of
+  `sqrt(sum(component**2))`. Previously, error components around `1e-180` were squared
+  into underflow (silently giving a zero standard deviation), and components around
+  `1e180` overflowed with an `OverflowError`, even though the combined standard deviation
+  was representable. NaN uncertainties still propagate when mixed with infinite ones,
+  and nominal values, correlations, and cancellations between expressions sharing
+  variables are unchanged.
 
 3.2.4   2026-January-9
 -----------------------
