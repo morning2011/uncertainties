@@ -72,6 +72,13 @@ all = ["uncertainties[doc,test,arrays]"]
 testpaths = ["tests", "doc", "uncertainties"]
 addopts = "--doctest-modules --doctest-glob=*.rst"
 doctest_optionflags = "IGNORE_EXCEPTION_DETAIL"
+markers = [
+    # Used by tests/test_performance.py; normally provided by pytest-codspeed
+    # (or pytest-benchmark). Registered here so that a bare pytest run also
+    # works when the benchmark plugin is not installed (the marker is then a
+    # no-op).
+    "benchmark: performance/benchmark tests (no-op without a benchmark plugin)",
+]
 filterwarnings = [
     "error",
     "ignore:the matrix subclass is not the recommended way:PendingDeprecationWarning",

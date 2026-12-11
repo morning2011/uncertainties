@@ -222,7 +222,34 @@ This software is released under the BSD license.
 """
 
 from .core import *  # noqa
-from .core import __all__  # noqa For a correct help(uncertainties)
+from .core import __all__ as _core_all  # noqa For a correct help(uncertainties)
+
+# Cross-batch persistence within measurement sessions (correlation-preserving
+# save/restore of expressions whose common error sources are split across
+# separate pickle batches).
+from . import session  # noqa: F401  (makes uncertainties.session accessible)
+from .session import (  # noqa: F401
+    MeasurementSession,
+    Session,
+    measurement_session,
+    current_session,
+    dump as session_dump,
+    dumps as session_dumps,
+    load as session_load,
+    loads as session_loads,
+)
+
+__all__ = list(_core_all) + [
+    # Measurement-session cross-batch persistence:
+    "MeasurementSession",
+    "Session",
+    "measurement_session",
+    "current_session",
+    "session_dump",
+    "session_dumps",
+    "session_load",
+    "session_loads",
+]
 
 from .version import __version__, __version_tuple__  # noqa
 

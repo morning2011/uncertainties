@@ -20,6 +20,19 @@ Changes:
   warnings. Presence of the `deprecated_ok` wrapper will also serve as a useful marker
   for which tests need to be removed when deprecations are finalized.
 
+Adds:
+
+- New ``uncertainties.MeasurementSession`` (alias ``Session``) and
+  ``uncertainties.measurement_session()`` context manager for correlation-preserving
+  persistence across separate pickle batches within one measurement session.  When
+  two complementary readings derived from the same measurement are saved and restored
+  in separate batches, the session reconciles their shared error sources by stable
+  ``(session id, source id)`` identities (pickle persistent ids), so exact
+  cancellations and all joint covariances are preserved after restoration, further
+  computation and re-persistence.  Distinct sessions stay independent.  Plain
+  ``pickle`` behavior for a single object graph is unchanged.  ``AffineScalarFunc`` now
+  exposes a ``variance`` property (the square of ``std_dev``).
+
 Fixes:
 
 - Previously standard `UFloat` arithmetic operations were causing a flood of warnings to

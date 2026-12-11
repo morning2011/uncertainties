@@ -88,6 +88,47 @@ which shows that the original variable :data:`x` and the new variable :data:`x2`
 are completely uncorrelated.
 
 
+Cross-batch persistence within a measurement session
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The pickle behavior described above preserves correlations only within a
+single pickle batch (one ``pickle.dumps()`` call, thanks to the pickle
+memo).  When two complementary readings derived from the *same* measurement
+are saved in separate batches (for example as two files written at different
+times) and restored independently, each batch creates its own copy of the
+shared error source: the common correlation is split into two independent
+uncertainties and an exact cancellation becomes non-zero.
+
+:class:`MeasurementSession` adds session-scoped identity reconciliation for
+this cross-batch persistence.  Each ``Variable`` serialized through a
+session is identified by a stable ``(session id, source id)`` pair carried
+as a pickle persistent id; restoring batches through the same session
+resolves equal identities to one canonical error source.  The correlation
+chain therefore survives separate save/restore, further computation and
+re-persistence, while different sessions keep independent namespaces:
+
+.. autoclass:: MeasurementSession
+   :members:
+
+.. doctest::
+
+   >>> from uncertainties import MeasurementSession
+   >>> session = MeasurementSession()
+   >>> m = session.ufloat(1.0, 0.1, tag="measurement")
+   >>> reading_a = m
+   >>> reading_b = 2.0 - m
+   >>> restored_a = session.loads(session.dumps(reading_a))
+   >>> restored_b = session.loads(session.dumps(reading_b))
+   >>> (restored_a + restored_b).variance
+   0.0
+
+The same workflow is available through the context manager
+:func:`measurement_session` and the module-level helpers
+:func:`uncertainties.session.dumps`/:func:`uncertainties.session.loads`,
+which use the active session inside a ``with measurement_session():`` block
+and fall back to plain pickle outside one.
+
+
 .. index:: comparison operators; technical details
 
 .. _comparison_operators:

@@ -703,6 +703,70 @@ variables:
 These values are obtained with a :ref:`fast differentiation algorithm
 <differentiation method>`.
 
+.. index:: persistence; pickle; measurement session; cross-batch correlations
+
+.. _measurement_sessions:
+
+Cross-batch persistence with measurement sessions
+===================================================
+
+Correlations between expressions are represented by shared
+:class:`Variable` error sources: two expressions are correlated because
+their derivative mappings contain the very same variable objects.  The
+standard :mod:`pickle` module preserves this object sharing within a single
+object graph (one ``pickle.dumps()`` call, thanks to its memo), but two
+complementary readings that are saved in *separate* batches (for example two
+files written at different times) and restored independently each receive
+their own copy of the common error source.  The shared correlation is then
+split into two independent uncertainties, and an uncertainty that used to
+cancel exactly becomes non-zero.
+
+The :class:`MeasurementSession` class adds session-scoped,
+correlation-preserving persistence across such batches.  Every variable
+encountered while serializing through a session receives a stable
+``(session id, source id)`` identity, encoded as a pickle persistent id.
+When batches are restored through the same session, variables with the same
+identity are reconciled to one canonical error source, so separately
+restored expressions keep their common correlations and their joint
+covariances are unchanged:
+
+.. doctest::
+
+   >>> from uncertainties import MeasurementSession, covariance_matrix
+   >>> session = MeasurementSession()
+   >>> measured = session.ufloat(10.0, 0.5, tag="measurement")
+   >>> reading_a = measured                # First complementary reading
+   >>> reading_b = 20.0 - measured        # Complement: cancels measured error
+   >>> batch_a = session.dumps(reading_a)  # Saved in its own batch
+   >>> batch_b = session.dumps(reading_b)  # Saved in another batch
+   >>> restored_a = session.loads(batch_a)
+   >>> restored_b = session.loads(batch_b)
+   >>> (restored_a + restored_b).variance
+   0.0
+   >>> covariance_matrix([restored_a, restored_b])
+   [[0.25, -0.25], [-0.25, 0.25]]
+
+The same methods work with files and file-like objects:
+``session.save(reading_a, "reading_a.pkl")`` writes a batch, and
+``session.load("reading_a.pkl")`` restores it.  Variables created with the
+regular :func:`ufloat` function are adopted automatically when an expression
+is serialized through a session; ``session.adopt(variable)`` (or its alias
+``session.register(...)``) registers sources explicitly.
+
+Different :class:`MeasurementSession` instances use independent identity
+namespaces: measurements belonging to two sessions never share an error
+source merely because they have the same nominal value, uncertainty or tag.
+A session can also be used as a context manager, which activates it for the
+module-level :func:`uncertainties.session.dumps`,
+:func:`uncertainties.session.loads`, ... helpers.  Restored expressions
+remain fully operational: they can be combined with other quantities and
+persisted again in new batches, and the correlation chain keeps being
+rebuilt on every restoration.
+
+Plain :mod:`pickle` usage without a measurement session is unchanged: a
+single object graph is saved and restored with its internal correlations
+exactly as before.
+
 Additional information
 ======================
 

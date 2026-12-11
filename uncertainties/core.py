@@ -534,6 +534,18 @@ class AffineScalarFunc(object):
     # Abbreviation (for formulas, etc.):
     s = std_dev
 
+    @property
+    def variance(self):
+        """
+        Variance of the affine function, i.e. the square of its standard
+        deviation (:attr:`std_dev`).
+
+        This is the same quantity as the corresponding diagonal element of
+        the covariance matrix returned by :func:`covariance_matrix`.
+        """
+        std_dev = self.std_dev
+        return std_dev * std_dev
+
     def __repr__(self):
         # Not putting spaces around "+/-" helps with arrays of
         # Variable, as each value with an uncertainty is a
